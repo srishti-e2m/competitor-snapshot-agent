@@ -1,0 +1,13 @@
+name: Monthly re-run
+on:
+  schedule: [{cron: "0 3 1 * *"}]
+  workflow_dispatch:
+jobs:
+  rerun:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install httpx && python scripts/rerun.py
+        env:
+          API_URL: ${{ secrets.API_URL }}
+          ACCESS_CODE: ${{ secrets.ACCESS_CODE }}
