@@ -8,7 +8,7 @@ from google.genai import types
 from .coverage import (TOPICS, company_label, excerpt, extractive_candidate,
                        has_price, matches_company, price_candidates, price_rank,
                        rank_result, section_relevant, audience_candidates)
-from .social import matches_post
+from .social import is_social_url, matches_post
 
 SECTIONS = ["offer", "pricing", "audience", "news"]
 MODEL = os.getenv("MODEL", "gemini-3.1-flash-lite")
@@ -116,6 +116,10 @@ def verify(raw, sources):
             if isinstance(c, dict):
                 ev = norm(c.get("evidence", ""))
                 url, text = by_key.get(same(c.get("source")), (None, ""))
+                # Social posts are handled separately through linked company accounts.
+                if url and is_social_url(url):
+                    dropped += 1
+                    continue
                 if s == "audience" and re.search(r"privacy|cookie|landlord|/policies/|/terms/|/account|advertis", url or "", re.I):
                     dropped += 1
                     continue
@@ -182,7 +186,8 @@ def run_agent(company, client, search, fetch, emit, lim):
 
     def complete(snap):
         snap["social"] = social
-        for candidate in audience_candidates(sources, company, titles):
+        public_sources = {u: t for u, t in sources.items() if not is_social_url(u)}
+        for candidate in audience_candidates(public_sources, company, titles):
             checked = verify({"audience": [candidate]}, sources)
             if checked["audience"]:
                 if not snap["audience"] or all(c["text"].lower().startswith("likely audience (inferred):")
@@ -195,7 +200,7 @@ def run_agent(company, client, search, fetch, emit, lim):
         existing = snap["pricing"]
         numeric = [c for c in existing if has_price(c["text"])]
         added = []
-        for candidate in price_candidates(sources, company, titles):
+        for candidate in price_candidates(public_sources, company, titles):
             checked = verify({"pricing": [candidate]}, sources)
             if checked["pricing"] and (not added or candidate["source"] == added[0]["source"]):
                 if numeric and (len(existing) >= 3 or not any(
@@ -219,7 +224,7 @@ def run_agent(company, client, search, fetch, emit, lim):
         for section in SECTIONS:
             if snap[section]:
                 continue
-            candidate = extractive_candidate(section, sources, company, titles)
+            candidate = extractive_candidate(section, public_sources, company, titles)
             if candidate:
                 checked = verify({section: [candidate]}, sources)
                 if checked[section]:
@@ -299,6 +304,9 @@ def run_agent(company, client, search, fetch, emit, lim):
             if steps >= ceiling:
                 break
             query = f'"{query_name}" {terms}'
+            if homepages and section == "pricing":
+                domain = (urlparse(homepages[0]).hostname or "").removeprefix("www.")
+                query = f'site:{domain} "{query_name}" pricing costs plans FAQ'
             if homepages and section in ("audience", "news"):
                 domain = (urlparse(homepages[0]).hostname or "").removeprefix("www.")
                 if section == "audience":

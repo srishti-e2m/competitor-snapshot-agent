@@ -15,6 +15,13 @@ def test_only_linked_public_profiles_are_identified():
     assert not matches_post("https://x.com/another/status/123", profiles[1])
 
 
+def test_unlinked_social_posts_cannot_support_core_claims():
+    url = "https://www.instagram.com/popular/acme"
+    text = "Acme sells coffee and pastries to customers."
+    result = agent.verify({"offer": [{"text": text, "source": url, "evidence": text}]}, {url: text})
+    assert not result["offer"]
+
+
 def test_social_search_uses_linked_account_and_respects_budget():
     def unavailable(**kwargs):
         raise RuntimeError("503 service unavailable")
