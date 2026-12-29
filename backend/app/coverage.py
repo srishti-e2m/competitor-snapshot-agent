@@ -1,6 +1,7 @@
 """Research coverage and section checks for snapshot generation."""
+import calendar
 import re
-from datetime import date
+from datetime import date, datetime, timedelta
 from urllib.parse import urlparse
 
 TOPICS = {
@@ -94,8 +95,19 @@ def extractive_candidate(section, sources, company, titles):
                         return {"text": claim, "source": url, "evidence": evidence}
         if section == "news":
             months = "January|February|March|April|May|June|July|August|September|October|November|December"
-            for match in re.finditer(rf"\b(?:{months})\s+\d{{4}}\b[\s#*_:–—-]*[^\n#]{{12,140}}", text, re.I):
-                evidence = match.group().strip()
+            dates = list(re.finditer(rf"\b(?:{months})\s+\d{{4}}\b", text, re.I))
+            for index, match in enumerate(dates):
+                end = dates[index + 1].start() if index + 1 < len(dates) else len(text)
+                evidence = text[match.start():min(end, match.end() + 140)].strip()
+                month_year = re.search(rf"\b(?:{months})\s+\d{{4}}\b", evidence, re.I)
+                try:
+                    parsed = datetime.strptime(month_year.group(), "%B %Y")
+                    first = parsed.date()
+                    last = date(first.year, first.month, calendar.monthrange(first.year, first.month)[1])
+                    if first < date.today() - timedelta(days=365) or last > date.today():
+                        continue
+                except (ValueError, AttributeError):
+                    continue
                 claim = re.sub(r"<[^>]+>|[#*]", "", evidence)
                 claim = " ".join(claim.split())
                 if section_relevant(section, claim, evidence):

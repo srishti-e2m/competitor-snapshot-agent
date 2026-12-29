@@ -100,3 +100,20 @@ def test_transient_model_error_uses_source_fallback():
                               lambda *args: None, {"steps": 10, "tokens": 80000, "usd": 1})
     assert snap["offer"]
     assert "temporarily unavailable" in snap["gaps"][0]
+
+def test_news_fallback_skips_outdated_timeline_entries(monkeypatch):
+    from datetime import date
+    import app.coverage as coverage
+    from app.coverage import extractive_candidate
+    from app.agent import recent_date
+    class FixedDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 12, 29)
+    monkeypatch.setattr(coverage, "date", FixedDate)
+    year = 2026
+    url = "https://acme.com/news/timeline"
+    text = f"JANUARY {year - 2} Old launch of coffee. MARCH {year} Launched a new coffee menu for customers."
+    result = extractive_candidate("news", {url: text}, "Acme", {url: "Acme timeline"})
+    assert result and str(year) in result["evidence"]
+    assert recent_date(result["evidence"], date(2026, 12, 29))
