@@ -11,6 +11,11 @@ PLATFORMS = {
 }
 
 
+def is_social_url(url):
+    host = (urlparse(url).hostname or "").lower()
+    return any(host == domain or host.endswith("." + domain) for domain in PLATFORMS)
+
+
 def profile(url):
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https"):
