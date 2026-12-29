@@ -1,5 +1,6 @@
 """Hand-written tool-calling loop. No agent framework."""
 import json, os, re
+from collections import Counter
 from datetime import date, timedelta
 from difflib import SequenceMatcher
 from urllib.parse import urlparse
@@ -25,6 +26,11 @@ Use web_search and fetch_page in whatever order works, then call submit_snapshot
 Try the official site, its pricing page, and recent news. Make sure results are about the right company.
 Fetch each source page before citing it. Every claim needs its URL and an evidence quote copied exactly from the fetched page.
 Never guess. List anything you could not find in gaps.
+For audience, identify customers from explicit statements or infer a likely
+segment from the products and use cases. Prefix an inference with
+"Likely audience (inferred):" and cite the product or use-case evidence.
+Avoid unsupported ages, income, locations or demographic claims. Explain the
+connection briefly. A plausible, clearly labeled inference is useful to a strategist.
 Choose the order of searches and page reads based on what you know so far.
 Prefer the company's own homepage and pricing pages. Hosted newsletters and
 third-party directories may describe other businesses or outdated prices.
@@ -109,6 +115,9 @@ def verify(raw, sources):
             if isinstance(c, dict):
                 ev = norm(c.get("evidence", ""))
                 url, text = by_key.get(same(c.get("source")), (None, ""))
+                if s == "audience" and re.search(r"privacy|cookie|landlord|/policies/|/terms/|/account|advertis", url or "", re.I):
+                    dropped += 1
+                    continue
                 if s == "news" and not recent_date(str(c.get("evidence", ""))):
                     dropped += 1
                     continue
@@ -160,6 +169,8 @@ def run_agent(company, client, search, fetch, emit, lim):
     messages = [types.Content(role="user", parts=[text_part(f"Company or website: {company}")])]
     sources, steps, tin, tout = {}, 0, 0, 0
     titles = {}
+    page_cache = {}
+    news_metadata = {}
     discovered = set()
     homepages = []
     repaired = False
@@ -214,14 +225,20 @@ def run_agent(company, client, search, fetch, emit, lim):
         def read(url, section):
             nonlocal steps
             if url in sources:
-                return {"url": url, "text": sources[url]}
+                return page_cache.get(url, {"url": url, "text": sources[url]})
             if steps >= lim["steps"]:
                 return None
             steps += 1
             try:
                 page = fetch(url)
+                meta = news_metadata.get(url) or news_metadata.get(page["url"])
+                if meta:
+                    from datetime import datetime
+                    published = datetime.fromisoformat(meta).strftime("%B %d, %Y")
+                    page = dict(page, text=f"Published {published} (search metadata)\n" + page["text"])
                 sources[url] = page["text"]
                 sources[page["url"]] = page["text"]
+                page_cache[url] = page_cache[page["url"]] = page
                 titles[url] = titles[page["url"]] = page.get("title", "")
                 output = json.dumps(page, ensure_ascii=False)
             except Exception as exc:
@@ -229,25 +246,47 @@ def run_agent(company, client, search, fetch, emit, lim):
             emit("fetch_page", {"url": url, "section": section}, output[:2000], 0, 0)
             return page
 
-        if not homepages:
-            label = company_label(company)
-            if len(label) >= 4:
-                candidate = f"https://{label}.com"
-                home = read(candidate, "homepage")
-                if home and label in re.sub(r"[^a-z0-9]", "", home["text"][:1000].lower()):
-                    homepages.append(candidate)
-                else:
-                    sources.pop(candidate, None)
-                    titles.pop(candidate, None)
+        home = None
+        label = company_label(company)
+        supplied = urlparse(company if "://" in company else "//" + company)
+        if supplied.hostname and "." in supplied.hostname:
+            candidate = f"{supplied.scheme or 'https'}://{supplied.netloc}"
+        else:
+            candidate = f"https://{label}.com" if len(label) >= 4 else None
+        if candidate and candidate not in homepages:
+            home = read(candidate, "homepage")
+            if home and label in re.sub(r"[^a-z0-9]", "", home["text"][:1000].lower()):
+                homepages.insert(0, candidate)
+            else:
+                sources.pop(candidate, None)
+                titles.pop(candidate, None)
         if homepages:
             home = read(homepages[0], "homepage")
             if home:
                 navigation = home.get("links", [])
                 pages["homepage"] = {"url": home["url"], "text": excerpt(home["text"], "offer")}
+        home_offer = bool(home and re.search(TOPICS["offer"][1], home["text"], re.I))
+        keywords = []
+        if home_offer:
+            words = re.findall(r"\b(?:coffee|food|bookmark|stationery|beverage|software|platform|"
+                               r"book|clothing|retail|restaurant|education|finance)\w*\b",
+                               home["text"][:4000].lower())
+            keywords = [word for word, _ in Counter(words).most_common(2)]
+        if home_offer:
+            pages["offer"] = pages["homepage"]
         for section, (terms, _) in TOPICS.items():
+            if section == "offer" and home_offer:
+                results[section] = []
+                continue
             if steps >= lim["steps"]:
                 break
             query = f'"{company}" {terms}'
+            if homepages and section in ("audience", "news"):
+                domain = (urlparse(homepages[0]).hostname or "").removeprefix("www.")
+                if section == "audience":
+                    query = f'site:about.{domain} "{company}" customer experience {keywords[0] if keywords else ""}'
+                else:
+                    query = f'site:about.{domain} "{company}" launches new products latest news'
             if section == "news":
                 query += f" {date.today().year}"
             steps += 1
@@ -256,17 +295,63 @@ def run_agent(company, client, search, fetch, emit, lim):
                 results[section] = [x for x in found if matches_company(x, company)]
                 for item in found:
                     discovered.add(item["url"])
+                    if item.get("published"):
+                        news_metadata[item["url"]] = item["published"]
                 output = json.dumps(found, ensure_ascii=False)
             except Exception as exc:
                 output = f"Error: {exc}"
             emit("web_search", {"query": query, "section": section}, output[:2000], 0, 0)
+        if homepages and steps < lim["steps"] - 3:
+            domain = (urlparse(homepages[0]).hostname or "").removeprefix("www.")
+            for section in ("audience", "news"):
+                found = results.get(section, [])
+                useful = any((urlparse(x["url"]).hostname or "").endswith("about." + domain)
+                             and not urlparse(x["url"]).path.lower().endswith(".pdf")
+                             for x in found)
+                if useful or steps >= lim["steps"] - 3:
+                    continue
+                query = f'site:{domain} "{company}" {TOPICS[section][0]}'
+                if section == "news":
+                    query += f" {date.today().year}"
+                steps += 1
+                try:
+                    found = search(query)
+                    results.setdefault(section, []).extend(x for x in found if matches_company(x, company))
+                    for item in found:
+                        discovered.add(item["url"])
+                        if item.get("published"):
+                            news_metadata[item["url"]] = item["published"]
+                    output = json.dumps(found, ensure_ascii=False)
+                except Exception as exc:
+                    output = f"Error: {exc}"
+                emit("web_search", {"query": query, "section": section}, output[:2000], 0, 0)
+        if (homepages and steps < lim["steps"] - 3
+                and not any(x.get("published") for x in results.get("news", []))):
+            query = f'"{company}" latest announcements news {date.today().year}'
+            steps += 1
+            try:
+                found = search(query)
+                results.setdefault("news", []).extend(x for x in found if matches_company(x, company))
+                for item in found:
+                    discovered.add(item["url"])
+                    if item.get("published"):
+                        news_metadata[item["url"]] = item["published"]
+                output = json.dumps(found, ensure_ascii=False)
+            except Exception as exc:
+                output = f"Error: {exc}"
+            emit("web_search", {"query": query, "section": "news"}, output[:2000], 0, 0)
         for section in ("pricing", "news", "offer", "audience"):
+            if section == "offer" and home_offer:
+                continue
             found = results.get(section, [])
             if steps >= lim["steps"]:
                 break
             rank = price_rank if section == "pricing" else lambda x, c: rank_result(x, c, section)
             ranked = sorted(navigation + found, key=lambda x: rank(x, company), reverse=True)
             ranked = [x for x in ranked if matches_company(x, company) or x in navigation]
+            if section == "audience":
+                ranked = [x for x in ranked if not re.search(
+                    r"privacy|cookie|landlord|/policies/|/terms/|/account|advertis|\.pdf$|/page/\d+|/category/", x["url"], re.I)]
             if not ranked and section in ("offer", "audience") and homepages:
                 ranked = [{"url": homepages[0]}]
             if not ranked:
@@ -275,6 +360,22 @@ def run_agent(company, client, search, fetch, emit, lim):
             page = read(url, section)
             if page:
                 pages[section] = {"url": url, "text": excerpt(page["text"], section)}
+            if section in ("audience", "news"):
+                # A relevant-looking result may describe a promotion or an old
+                # event. Try another result when it yields no usable evidence.
+                tried = {url}
+                for alternative in ranked[1:3]:
+                    candidate = (extractive_candidate(section, {page["url"]: page["text"]}, company,
+                                                     {page["url"]: page.get("title", "")}) if page else None)
+                    if candidate and verify({section: [candidate]}, sources)[section]:
+                        break
+                    alt_url = alternative["url"]
+                    if alt_url in tried or steps >= lim["steps"] - (1 if section == "news" else 0):
+                        continue
+                    tried.add(alt_url)
+                    page = read(alt_url, section)
+                    if page:
+                        pages[section] = {"url": alt_url, "text": excerpt(page["text"], section)}
             if section == "pricing" and not (page and has_price(page["text"])):
                 # Ordering pages often require a store selection. Try one other
                 # price-bearing result while reserving a read for each section.
@@ -382,6 +483,7 @@ def run_agent(company, client, search, fetch, emit, lim):
                         page = fetch(url)
                         sources[url] = page["text"]
                         sources[page["url"]] = page["text"]
+                        page_cache[url] = page_cache[page["url"]] = page
                         titles[url] = titles[page["url"]] = page.get("title", "")
                         fetched[url] = page["text"][:4000]
                         output = json.dumps(page, ensure_ascii=False)[:2000]
@@ -430,6 +532,7 @@ def run_agent(company, client, search, fetch, emit, lim):
                         for url in {args["url"], page["url"]}:
                             sources[url] = sources.get(url, "") + " " + page["text"]
                             titles[url] = page.get("title", "")
+                            page_cache[url] = page
                         output = json.dumps(page, ensure_ascii=False)
                     else:
                         raise ValueError("unknown tool")

@@ -1,6 +1,7 @@
 """Web tools. Everything returned here is untrusted text."""
 import ipaddress, os, socket
 import re
+from email.utils import parsedate_to_datetime
 from urllib.parse import urljoin, urlparse, urldefrag
 import httpx
 from bs4 import BeautifulSoup
@@ -43,10 +44,12 @@ def research_links(html: str, base: str) -> list[dict]:
         url = urldefrag(urljoin(base, anchor["href"]))[0]
         title = " ".join(anchor.get_text(" ", strip=True).split())[:120]
         parsed = urlparse(url)
+        if any(part in parsed.path.lower() for part in ("authentication", "/account", "/login", "/cart", "/checkout")):
+            continue
         if ((parsed.hostname or "").removeprefix("www.") != host or url in seen
                 or not any(word in (title + " " + parsed.path).lower()
                            for word in ("menu", "product", "service", "pricing", "price",
-                                        "about", "customer", "news", "press", "release"))):
+                                        "about", "faq", "customer", "news", "press", "release"))):
             continue
         seen.add(url)
         links.append({"url": url, "title": title})
@@ -85,7 +88,8 @@ def fetch_page(url: str) -> dict:
         return page
     text = extract(url)
     if text:
-        return {"url": url, "text": text}
+        heading = re.search(r"(?m)^#\s+(.+)$", text)
+        return {"url": url, "text": text, "title": heading.group(1).strip() if heading else ""}
     if page:
         return page
     raise ValueError("page could not be read")
@@ -118,9 +122,21 @@ def fetch_direct(url: str) -> dict:
     raise ValueError("too many redirects")
 
 def web_search(query: str) -> list[dict]:
+    options = {"query": query, "max_results": 5}
+    if re.search(r"\b(?:news|announcements)\b", query, re.I):
+        options["topic"] = "news"
     r = httpx.post("https://api.tavily.com/search", timeout=20,
                    headers={"Authorization": f"Bearer {os.environ['TAVILY_API_KEY']}"},
-                   json={"query": query, "max_results": 5})
+                   json=options)
     r.raise_for_status()
-    return [{"url": x["url"], "title": x.get("title", ""), "text": x.get("content", "")[:1200]}
-            for x in r.json()["results"]]
+    results = []
+    for x in r.json()["results"]:
+        published = None
+        if x.get("published_date"):
+            try:
+                published = parsedate_to_datetime(x["published_date"]).date().isoformat()
+            except (TypeError, ValueError, OverflowError):
+                pass
+        results.append({"url": x["url"], "title": x.get("title", ""),
+                        "text": x.get("content", "")[:1200], "published": published})
+    return results

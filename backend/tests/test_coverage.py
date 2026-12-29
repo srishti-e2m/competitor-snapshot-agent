@@ -173,3 +173,60 @@ def test_dynamic_menu_uses_extraction_when_it_adds_prices(monkeypatch):
     assert "$5.50" in tools.fetch_page(url)["text"]
     monkeypatch.setattr(tools, "extract", lambda _: "Select a café to view availability.")
     assert "$" not in tools.fetch_page(url)["text"]
+
+
+def test_realistic_faq_audience_and_product_prices():
+    from app.coverage import extractive_candidate, price_candidates
+    faq = "https://fleursonsunday.com/pages/faqs"
+    text = ("# FAQS\nWho is Fleurs On Sunday?\nFleurs On Sunday is a small independent "
+            "stationery and bookish gift shop creating bookmarks and gifts for book lovers.\n")
+    titles = {faq: "FAQS – Fleurs On Sunday"}
+    claim = extractive_candidate("audience", {faq: text}, "Fleurs On Sunday", titles)
+    assert claim and "book lovers" in claim["text"]
+    home = "https://fleursonsunday.com"
+    products = "2027 Calendar Bookmark\n2027 Calendar Bookmark\nRegular price\n£19.99 GBP\nUnit price\nper"
+    result = price_candidates({home: products}, "Fleurs On Sunday", {home: "Fleurs On Sunday"})
+    assert any("2027 Calendar Bookmark is listed at £19.99" in c["text"] for c in result)
+
+
+def test_labeled_audience_inference_requires_offering_evidence():
+    assert section_relevant("audience", "Likely audience (inferred): readers who buy bookmarks.",
+                            "The shop sells handmade bookmarks and journals.")
+    assert not section_relevant("audience", "Likely audience (inferred): readers.",
+                                "The company was founded in 2018.")
+
+
+def test_promotions_are_not_product_prices():
+    from app.coverage import has_list_price
+    assert not has_list_price("We offer £3 off every purchase of 5 items.")
+    assert not section_relevant("pricing", "Customers receive a £3 discount.",
+                                "We offer £3 off every purchase of 5 items.")
+    assert has_list_price("Regular price £19.99 GBP")
+
+
+def test_audience_ranking_prefers_faq_and_excludes_login_navigation():
+    from app.tools import research_links
+    faq = {"url": "https://fleursonsunday.com/pages/faqs", "title": "FAQS – Fleurs On Sunday",
+           "text": "We create gifts for book lovers."}
+    login = {"url": "https://fleursonsunday.com/customer_authentication/redirect", "title": "Fleurs On Sunday"}
+    assert rank_result(faq, "Fleurs On Sunday", "audience") > rank_result(login, "Fleurs On Sunday", "audience")
+    html = '<a href="/pages/faqs">FAQS</a><a href="/customer_authentication/redirect">Customer</a>'
+    assert [x["url"] for x in research_links(html, "https://fleursonsunday.com")] == [faq["url"]]
+
+
+def test_news_uses_published_date_with_fetched_headline():
+    from datetime import date, timedelta
+    from app.coverage import extractive_candidate
+    published = date.today() - timedelta(days=3)
+    headline = "Acme launches a new service"
+    url = f"https://acme.com/stories/{published.year}/launch"
+    text = f"Published {published:%B %d, %Y} (search metadata)\n# {headline}\nNew service details."
+    candidate = extractive_candidate("news", {url: text}, "Acme", {url: headline})
+    assert candidate and agent.verify({"news": [candidate]}, {url: text})["news"]
+
+
+def test_audience_rejects_advertising_and_news_rejects_roundups():
+    text = "They are also used by advertising companies to serve ads that are relevant to your interests."
+    assert not section_relevant("audience", text, text)
+    roundup = "Starbucks New Store Openings List for 2026"
+    assert not section_relevant("news", roundup, roundup)
