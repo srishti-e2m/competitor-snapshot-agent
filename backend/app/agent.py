@@ -136,6 +136,7 @@ def run_agent(company, client, search, fetch, emit, lim):
     """Run the model and tools with bounded requests and one citation repair."""
     messages = [types.Content(role="user", parts=[text_part(f"Company or website: {company}")])]
     sources, steps, tin, tout = {}, 0, 0, 0
+    discovered = set()
     repaired = False
     stop = None
     model_calls = 0
@@ -181,13 +182,36 @@ def run_agent(company, client, search, fetch, emit, lim):
         for call in calls:
             args = dict(call.args or {})
             if call.name == "submit_snapshot":
+                # Read cited search results before accepting their evidence.
+                # These verification reads count against the same step budget.
+                urls = dict.fromkeys(
+                    c.get("source") for section in SECTIONS
+                    for c in (args.get(section) or []) if isinstance(c, dict)
+                )
+                fetched = {}
+                for url in urls:
+                    if not url or url in sources or url not in discovered or steps >= lim["steps"]:
+                        continue
+                    steps += 1
+                    try:
+                        page = fetch(url)
+                        sources[url] = page["text"]
+                        sources[page["url"]] = page["text"]
+                        fetched[url] = page["text"][:4000]
+                        output = json.dumps(page, ensure_ascii=False)[:2000]
+                    except Exception as exc:
+                        output = f"Error: {exc}"
+                    emit("fetch_page", {"url": url, "reason": "citation verification"},
+                         output, used_in, used_out)
+                    used_in = used_out = 0
                 snap = verify(args, sources)
                 rejected = [g for g in snap["gaps"] if "removed" in g]
                 if rejected and not repaired and not stop:
                     repaired = True
                     emit(call.name, {}, "Citation check failed; requesting one revision", used_in, used_out)
                     used_in = used_out = 0
-                    result = {"error": "; ".join(rejected) + ". Revise the full snapshot."}
+                    result = {"error": "; ".join(rejected) + ". Revise the full snapshot using fetched evidence.",
+                              "fetched_pages": fetched}
                 else:
                     if stop:
                         snap["gaps"].insert(0, f"Research stopped early: {stop}")
@@ -200,6 +224,7 @@ def run_agent(company, client, search, fetch, emit, lim):
                     steps += 1
                     if call.name == "web_search":
                         found = search(args["query"])
+                        discovered.update(x["url"] for x in found)
                         output = json.dumps(found, ensure_ascii=False)
                     elif call.name == "fetch_page":
                         page = fetch(args["url"])
