@@ -5,6 +5,7 @@ body{margin:0}a{color:#176b59;text-underline-offset:3px}button,input{font:inheri
 .brand{display:flex;align-items:center;gap:12px;color:white;text-decoration:none;font-size:22px;font-weight:750;letter-spacing:-.04em;line-height:1.1}
 .brand small{display:block;font-size:9px;letter-spacing:.17em;color:#a8cfca;margin-top:5px}.mark{display:grid;place-items:center;width:40px;height:40px;background:#a9e6ce;color:#173b35;border-radius:12px;font-family:Georgia,serif;font-size:27px}
 .nav-link{color:#d7e8e4;text-decoration:none;font-size:14px}main{max-width:1120px;margin:0 auto;padding:32px 28px 56px;min-height:75vh}
+.nav-links{display:flex;gap:16px;align-items:center}
 .hero{background:linear-gradient(120deg,#173b40,#24574d);color:white;border-radius:20px;padding:36px;margin-bottom:30px;box-shadow:0 12px 24px #173b4014}
 .eyebrow{font-size:11px;letter-spacing:.15em;text-transform:uppercase;font-weight:750;color:var(--accent)}.hero .eyebrow{color:#a9e6ce}
 h1,h2,h3,p{margin-top:0}h1{font-family:Georgia,serif;font-size:clamp(32px,5vw,54px);line-height:1.1;letter-spacing:-.045em;margin:12px 0}h2{font-size:23px;letter-spacing:-.035em;margin:0 0 16px}h3{font-size:16px;margin:0 0 10px}
