@@ -2,6 +2,7 @@
 import json, os, re
 from datetime import date, timedelta
 from difflib import SequenceMatcher
+from urllib.parse import urlparse
 from google.genai import types
 
 SECTIONS = ["offer", "pricing", "audience", "news"]
@@ -22,6 +23,8 @@ Try the official site, its pricing page, and recent news. Make sure results are 
 Fetch each source page before citing it. Every claim needs its URL and an evidence quote copied exactly from the fetched page.
 Never guess. List anything you could not find in gaps.
 Choose the order of searches and page reads based on what you know so far.
+Prefer the company's own homepage and pricing pages. Hosted newsletters and
+third-party directories may describe other businesses or outdated prices.
 Prefer the company's own pages. Do not cite link scanners or auto-generated directories.
 Evidence is one short unbroken passage, copied character for character.
 Recent news means the last 12 months, with a full date in both the claim and evidence excerpt. A founding story is not news.
@@ -137,6 +140,7 @@ def run_agent(company, client, search, fetch, emit, lim):
     messages = [types.Content(role="user", parts=[text_part(f"Company or website: {company}")])]
     sources, steps, tin, tout = {}, 0, 0, 0
     discovered = set()
+    homepages = []
     repaired = False
     stop = None
     model_calls = 0
@@ -184,10 +188,13 @@ def run_agent(company, client, search, fetch, emit, lim):
             if call.name == "submit_snapshot":
                 # Read cited search results before accepting their evidence.
                 # These verification reads count against the same step budget.
-                urls = dict.fromkeys(
+                urls = dict.fromkeys([
+                    *homepages[:1],
+                    *(
                     c.get("source") for section in SECTIONS
                     for c in (args.get(section) or []) if isinstance(c, dict)
-                )
+                    )
+                ])
                 fetched = {}
                 for url in urls:
                     if not url or url in sources or url not in discovered or steps >= lim["steps"]:
@@ -206,6 +213,8 @@ def run_agent(company, client, search, fetch, emit, lim):
                     used_in = used_out = 0
                 snap = verify(args, sources)
                 rejected = [g for g in snap["gaps"] if "removed" in g]
+                if any(url in fetched for url in homepages[:1]) and not snap["offer"] and not repaired:
+                    rejected.append("Review the fetched homepage for the company's offer")
                 if rejected and not repaired and not stop:
                     repaired = True
                     emit(call.name, {}, "Citation check failed; requesting one revision", used_in, used_out)
@@ -225,6 +234,16 @@ def run_agent(company, client, search, fetch, emit, lim):
                     if call.name == "web_search":
                         found = search(args["query"])
                         discovered.update(x["url"] for x in found)
+                        brand = re.sub(r"[^a-z0-9]", "", company.lower())
+                        for item in found:
+                            parsed = urlparse(item["url"])
+                            host = (parsed.hostname or "").removeprefix("www.")
+                            label = host.split(".")[0]
+                            if len(label) >= 4 and (brand == label or brand == host.replace(".", "")):
+                                root = f"{parsed.scheme}://{parsed.netloc}"
+                                discovered.add(root)
+                                if root not in homepages:
+                                    homepages.append(root)
                         output = json.dumps(found, ensure_ascii=False)
                     elif call.name == "fetch_page":
                         page = fetch(args["url"])
