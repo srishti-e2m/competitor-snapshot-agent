@@ -25,3 +25,13 @@ The optional monthly GitHub Actions workflow re-runs recent completed companies.
 ## Trade-offs
 
 The application uses a single workspace access code and is intended for a small team demonstration. It does not provide individual accounts. Public page text is treated as untrusted data. The model may still misinterpret it. Review source excerpts before using a report in a pitch.
+
+## Section coverage
+
+The agent reserves a bounded research pass for offer, pricing, audience and recent news. It ranks company-matching results and follows relevant homepage navigation when available. Section checks reject misplaced claims. A verbatim excerpt can fill an otherwise empty section. These checks are heuristic and source review remains important. News requires a date or a month wholly inside the last 12 months.
+
+## Pricing evidence
+
+Pricing searches prioritize results containing monetary amounts. If an ordering page requires a store selection and exposes no price, the agent can read a price guide within the same step budget. Extracted table rows retain their product names and amounts. Third-party estimates are labeled and linked to their source. Prices may vary by location, size, ordering channel and date. The agent cannot infer a store-specific price without the source exposing one. A page read may also use a Tavily extraction request for a page that needs a selection or has little readable content. Search and extraction credits are separate from the displayed model-cost estimate.
+
+Product listings retain the product name with its price. Promotions and shipping thresholds are excluded from product-price claims. Audience research uses explicit customer descriptions where available. Gemini may also infer a likely audience from products and use cases, with the inference labeled in the snapshot and linked to its evidence. News searches can provide publication dates through Tavily metadata, which is identified in the evidence excerpt.

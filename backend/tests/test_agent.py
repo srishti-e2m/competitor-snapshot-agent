@@ -45,3 +45,16 @@ def test_rejected_claim_gets_one_repair():
     snap, *_ = agent.run_agent("Acme", client, None, lambda u: PAGE, lambda *a: None,
                                {"steps": 5, "tokens": 10000, "usd": 1})
     assert len(snap["pricing"]) == 1
+
+def test_search_citation_is_read_before_acceptance():
+    claim = {"text": "Acme Pro costs 20 dollars per month", "source": PAGE["url"],
+             "evidence": "Acme Pro costs 20 dollars per month"}
+    client = fake(("web_search", {"query": "Acme pricing"}),
+                  ("submit_snapshot", {"pricing": [claim]}))
+    events = []
+    snap, *_ = agent.run_agent("Acme", client,
+        lambda q: [{"url": PAGE["url"], "text": "search result"}],
+        lambda u: PAGE, lambda *a: events.append(a[0]),
+        {"steps": 3, "tokens": 20000, "usd": 1})
+    assert len(snap["pricing"]) == 1
+    assert "fetch_page" in events
