@@ -38,7 +38,7 @@ def test_private_urls_blocked(url):
         tools.assert_public(url)
 
 def test_rejected_claim_gets_one_repair():
-    bad = {"text": "x", "source": "https://a.com", "evidence": "not on the page at all"}
+    bad = {"text": "Acme Pro costs 20 dollars per month", "source": "https://a.com", "evidence": "not on the page at all"}
     good = {**bad, "source": "https://www.a.com/", "evidence": "costs 20 dollars per month"}
     client = fake(("fetch_page", {"url": PAGE["url"]}), ("submit_snapshot", {"pricing": [bad]}),
                   ("submit_snapshot", {"pricing": [good]}))

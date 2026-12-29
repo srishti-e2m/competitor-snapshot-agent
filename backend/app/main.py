@@ -64,8 +64,8 @@ def execute(run_id, company):
              (tin, tout, agent.cost(tin, tout), run_id))
     try:
         db.q("UPDATE runs SET status='running' WHERE id=%s", (run_id,))
-        snap, _, _ = agent.run_agent(company, genai.Client(http_options=types.HttpOptions(retry_options=types.HttpRetryOptions(
-            attempts=5, initial_delay=10))), tools.web_search,
+        snap, _, _ = agent.run_agent(company, genai.Client(http_options=types.HttpOptions(
+            timeout=60000, retry_options=types.HttpRetryOptions(attempts=3, initial_delay=2))), tools.web_search,
                                      tools.fetch_page, emit, agent.limits())
         old = db.q("SELECT r.company, s.data FROM runs r JOIN snapshots s ON s.run_id=r.id "
                    "WHERE r.id<%s ORDER BY r.id DESC", (run_id,))
