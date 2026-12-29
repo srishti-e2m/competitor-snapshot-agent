@@ -15,6 +15,8 @@ Compose starts PostgreSQL, FastAPI and Nginx. A clearly marked fictional example
 
 ## Demo
 
+Open **Presentation** in the workspace or visit `/presentation.html` for the slide view. Use the arrow keys to navigate and **Print / Save PDF** to export it. Mentor and Loom scripts are in [docs/presentation-scripts.md](docs/presentation-scripts.md).
+
 1. Start research for Buttondown or another company. Open its run to watch the step log.
 2. Open two source links in the snapshot. Hover over a claim to see the evidence excerpt.
 3. Try a small business such as Fleurs On Sunday. Review the gaps alongside the available evidence.

@@ -5,10 +5,11 @@ from datetime import date, timedelta
 from difflib import SequenceMatcher
 from urllib.parse import urlparse
 from google.genai import types
+from httpx import TimeoutException
 from .coverage import (TOPICS, company_label, excerpt, extractive_candidate,
                        has_price, matches_company, price_candidates, price_rank,
-                       rank_result, section_relevant)
-from .social import matches_post
+                       rank_result, section_relevant, audience_candidates)
+from .social import is_social_url, matches_post
 
 SECTIONS = ["offer", "pricing", "audience", "news"]
 MODEL = os.getenv("MODEL", "gemini-3.1-flash-lite")
@@ -116,6 +117,10 @@ def verify(raw, sources):
             if isinstance(c, dict):
                 ev = norm(c.get("evidence", ""))
                 url, text = by_key.get(same(c.get("source")), (None, ""))
+                # Social posts are handled separately through linked company accounts.
+                if url and is_social_url(url):
+                    dropped += 1
+                    continue
                 if s == "audience" and re.search(r"privacy|cookie|landlord|/policies/|/terms/|/account|advertis", url or "", re.I):
                     dropped += 1
                     continue
@@ -182,12 +187,21 @@ def run_agent(company, client, search, fetch, emit, lim):
 
     def complete(snap):
         snap["social"] = social
+        public_sources = {u: t for u, t in sources.items() if not is_social_url(u)}
+        for candidate in audience_candidates(public_sources, company, titles):
+            checked = verify({"audience": [candidate]}, sources)
+            if checked["audience"]:
+                if not snap["audience"] or all(c["text"].lower().startswith("likely audience (inferred):")
+                        or "#1" in c["text"] or "your browser" in c["text"].lower() for c in snap["audience"]):
+                    snap["audience"] = checked["audience"]
+                snap["gaps"] = [g for g in snap["gaps"] if g != "audience: nothing verifiable found"]
+                break
         # An explicit, sourced amount is more useful than a generic statement
         # that prices vary. Never infer amounts from the ordering interface.
         existing = snap["pricing"]
         numeric = [c for c in existing if has_price(c["text"])]
         added = []
-        for candidate in price_candidates(sources, company, titles):
+        for candidate in price_candidates(public_sources, company, titles):
             checked = verify({"pricing": [candidate]}, sources)
             if checked["pricing"] and (not added or candidate["source"] == added[0]["source"]):
                 if numeric and (len(existing) >= 3 or not any(
@@ -211,7 +225,7 @@ def run_agent(company, client, search, fetch, emit, lim):
         for section in SECTIONS:
             if snap[section]:
                 continue
-            candidate = extractive_candidate(section, sources, company, titles)
+            candidate = extractive_candidate(section, public_sources, company, titles)
             if candidate:
                 checked = verify({section: [candidate]}, sources)
                 if checked[section]:
@@ -259,7 +273,8 @@ def run_agent(company, client, search, fetch, emit, lim):
             candidate = f"https://{label}.com" if len(label) >= 4 else None
         if candidate and candidate not in homepages:
             home = read(candidate, "homepage")
-            if home and label in re.sub(r"[^a-z0-9]", "", home["text"][:1000].lower()):
+            if home and ((supplied.hostname and "." in supplied.hostname) or
+                         label in re.sub(r"[^a-z0-9]", "", home["text"][:1000].lower())):
                 homepages.insert(0, candidate)
             else:
                 sources.pop(candidate, None)
@@ -272,6 +287,9 @@ def run_agent(company, client, search, fetch, emit, lim):
         if home and homepages and home.get("social_links") and steps <= lim["steps"] - 4:
             ceiling = lim["steps"] - 2
         home_offer = bool(home and re.search(TOPICS["offer"][1], home["text"], re.I))
+        title_brand = re.match(r"^([A-Za-z0-9][A-Za-z0-9 &.]{1,55}?)\s*[-|:]\s", (home or {}).get("title", ""))
+        query_name = (title_brand.group(1).strip() if title_brand else label) if (
+            supplied.hostname and "." in supplied.hostname) else company
         keywords = []
         if home_offer:
             words = re.findall(r"\b(?:coffee|food|bookmark|stationery|beverage|software|platform|"
@@ -286,11 +304,14 @@ def run_agent(company, client, search, fetch, emit, lim):
                 continue
             if steps >= ceiling:
                 break
-            query = f'"{company}" {terms}'
+            query = f'"{query_name}" {terms}'
+            if homepages and section == "pricing":
+                domain = (urlparse(homepages[0]).hostname or "").removeprefix("www.")
+                query = f'site:{domain} "{query_name}" pricing costs plans FAQ'
             if homepages and section in ("audience", "news"):
                 domain = (urlparse(homepages[0]).hostname or "").removeprefix("www.")
                 if section == "audience":
-                    query = f'site:about.{domain} "{company}" customer experience {keywords[0] if keywords else ""}'
+                    query = f'site:{domain} "{query_name}" who we serve customers agencies {keywords[0] if keywords else ""}'
                 else:
                     query = f'site:about.{domain} "{company}" launches new products latest news'
             if section == "news":
@@ -316,7 +337,7 @@ def run_agent(company, client, search, fetch, emit, lim):
                              for x in found)
                 if useful or steps >= ceiling - 3:
                     continue
-                query = f'site:{domain} "{company}" {TOPICS[section][0]}'
+                query = f'site:{domain} "{query_name}" {TOPICS[section][0]}'
                 if section == "news":
                     query += f" {date.today().year}"
                 steps += 1
@@ -333,7 +354,7 @@ def run_agent(company, client, search, fetch, emit, lim):
                 emit("web_search", {"query": query, "section": section}, output[:2000], 0, 0)
         if (homepages and steps < ceiling - 3
                 and not any(x.get("published") for x in results.get("news", []))):
-            query = f'"{company}" latest announcements news {date.today().year}'
+            query = f'"{query_name}" latest announcements news {date.today().year}'
             steps += 1
             try:
                 found = search(query)
@@ -463,7 +484,9 @@ def run_agent(company, client, search, fetch, emit, lim):
         except Exception as exc:
             message = str(exc).lower()
             quota = any(term in message for term in ("429", "resource_exhausted", "rate limit"))
-            transient = getattr(exc, "code", None) in (500, 502, 503, 504) or bool(
+            transient = (isinstance(exc, (TimeoutError, TimeoutException))
+                         or type(exc).__name__ in {"ReadTimeout", "ConnectTimeout", "WriteTimeout", "PoolTimeout", "TimeoutException"}
+                         or getattr(exc, "code", None) in (500, 502, 503, 504)) or bool(
                 re.search(r"\b(?:500|502|503|504)\b", message))
             if not quota and not transient:
                 raise
@@ -563,7 +586,9 @@ def run_agent(company, client, search, fetch, emit, lim):
                             parsed = urlparse(item["url"])
                             host = (parsed.hostname or "").removeprefix("www.")
                             label = host.split(".")[0]
-                            if len(label) >= 4 and (brand == label or brand == host.replace(".", "")):
+                            short_brand = (len(brand) == 3 and label.startswith(brand) and
+                                           re.search(rf"\b{re.escape(brand)}\b", item.get("title", ""), re.I))
+                            if (len(label) >= 4 and (brand == label or brand == host.replace(".", ""))) or short_brand:
                                 root = f"{parsed.scheme}://{parsed.netloc}"
                                 discovered.add(root)
                                 if root not in homepages:
