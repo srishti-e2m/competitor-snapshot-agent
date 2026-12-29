@@ -484,7 +484,9 @@ def run_agent(company, client, search, fetch, emit, lim):
         except Exception as exc:
             message = str(exc).lower()
             quota = any(term in message for term in ("429", "resource_exhausted", "rate limit"))
-            transient = isinstance(exc, (TimeoutError, TimeoutException)) or getattr(exc, "code", None) in (500, 502, 503, 504) or bool(
+            transient = (isinstance(exc, (TimeoutError, TimeoutException))
+                         or type(exc).__name__ in {"ReadTimeout", "ConnectTimeout", "WriteTimeout", "PoolTimeout", "TimeoutException"}
+                         or getattr(exc, "code", None) in (500, 502, 503, 504)) or bool(
                 re.search(r"\b(?:500|502|503|504)\b", message))
             if not quota and not transient:
                 raise
