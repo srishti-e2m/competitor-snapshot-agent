@@ -63,6 +63,26 @@ Gemini helps interpret varied language and choose actions. A fixed set of rules 
 - **What is the cost?** The displayed amount estimates model usage using configured rates. Tavily credits and hosting are separate.
 - **How accurate is the audience?** Prefer explicit statements. A labeled inference is a starting point that should be checked against its source.
 
+## Local demo talking points
+
+The local workspace has Starbucks run 19, E2M run 22 and Tim Hortons run 21. IDs can differ in the hosted workspace. Run 22 identifies E2M as a white-label partner for digital agencies and links its [official website](https://www.e2msolutions.com/). Its pricing comes from the [official pricing FAQ](https://www.e2msolutions.com/faqs/how-much-do-e2ms-white-label-agency-services-cost/). No recent news was verified in that run.
+
+For the comparison, the saved [Starbucks price guide](https://www.thepricer.org/starbucks-menu-prices/) reports a US beverage range of $3–$8. The saved [Tim Hortons guide](https://timhortonsprices.com/prices/) lists a Take Twelve box at $23.99. These are third-party examples for different products and quantities. Do not compare the two amounts as equivalent unit prices. The Tim Hortons run has no verified audience or news, so explain those gaps during the demo. The older run predates the latest official-social filtering. Use its price source for this example and avoid presenting its social links as official.
+
+## Module topics to mention
+
+| Topic | Where it appears |
+|---|---|
+| Tool calling | The hand-written loop selects search, fetch and submission actions. |
+| Web research | Tavily discovers pages and the page reader retrieves text. |
+| Grounding | Evidence excerpts are checked against fetched text and the report links to sources. |
+| Limits | Steps, tokens and estimated model cost bound the run. |
+| Background work | FastAPI runs the job and streams progress with SSE. |
+| Persistence | PostgreSQL saves runs, steps and snapshots for reruns. |
+| Delivery | Docker Compose supports local use, CI runs tests, and Vercel and Railway host the services. |
+
+This maps the project to the named assignment topics. Add any course-specific terminology from your module notes before presenting.
+
 ## Official E2M references
 
 - https://www.e2msolutions.com/about-e2m/
