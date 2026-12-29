@@ -16,8 +16,13 @@ def section_relevant(section, claim, evidence):
     pattern = TOPICS[section][1]
     if not re.search(pattern, claim, re.I) or not re.search(pattern, evidence, re.I):
         return False
-    if section == "audience" and re.search(r"pricing strategy|value.based pricing|premium pricing", claim, re.I):
-        return False
+    if section == "audience":
+        target = (r"\b(?:targets?|targeted|designed for|built for|serves|used by|customers include|customers are"
+                  r"|for business partners|for book lovers|for readers|for students|for professionals"
+                  r"|for small businesses|for large businesses|for teams)\b")
+        if (not re.search(target, claim, re.I) or not re.search(target, evidence, re.I)
+                or re.search(r"pricing strategy|value.based pricing|premium pricing", claim, re.I)):
+            return False
     if section == "pricing" and re.search(r"shipping|delivery", claim, re.I) and not re.search(
             r"subscription|plan|product|menu|drink|cost of|price of|priced", claim, re.I):
         return False
