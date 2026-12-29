@@ -81,9 +81,12 @@ def fetch_direct(url: str) -> dict:
                     if len(body) > 1_500_000:
                         break
                 html = body.decode(r.encoding or "utf-8", "replace")
-                text = clean_html(html)
                 soup = BeautifulSoup(html, "html.parser")
                 title = soup.title.get_text(" ", strip=True) if soup.title else ""
+                main = soup.find("main") or soup.find("article")
+                text = clean_html(str(main)) if main else clean_html(html)
+                if title and title not in text:
+                    text = title + " " + text
                 return {"url": url, "text": text[:MAX_CHARS], "title": title[:200],
                         "links": research_links(html, url)}
     raise ValueError("too many redirects")

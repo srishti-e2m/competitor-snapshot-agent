@@ -277,7 +277,17 @@ def run_agent(company, client, search, fetch, emit, lim):
         cfg = config(bool(stop))
         cfg.max_output_tokens = output_cap
         emit("model", {"phase": "write-up" if stop else "research"}, "Choosing the next action", 0, 0)
-        r = client.models.generate_content(model=MODEL, contents=messages, config=cfg)
+        try:
+            r = client.models.generate_content(model=MODEL, contents=messages, config=cfg)
+        except Exception as exc:
+            if not any(term in str(exc).lower() for term in ("429", "resource_exhausted", "rate limit")):
+                raise
+            emit("model", {"phase": "fallback"}, "Model quota reached; using source excerpts", 0, 0)
+            if search and fetch and not coverage_done:
+                research_sections()
+            snap = complete(verify({}, sources))
+            snap["gaps"].insert(0, "Model quota reached. This snapshot uses verbatim source excerpts.")
+            return snap, tin, tout
         model_calls += 1
         u = r.usage_metadata
         used_in = getattr(u, "prompt_token_count", 0) or 0
