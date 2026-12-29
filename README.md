@@ -21,6 +21,8 @@ Compose starts PostgreSQL, FastAPI and Nginx. A clearly marked fictional example
 4. Inspect input and output tokens and estimated model cost above the report.
 5. Run the same company again to see detected changes. Select two or three completed runs in the workspace to compare them.
 
+The comparison aligns categories across companies and shows sourced price examples when amounts are available. Examples can differ by product, size, location and date. New runs also look for public social profiles linked by the company website. When the step budget permits, the agent searches for a public post from a linked account. Open the company website link to verify the profile attribution. Older snapshots may not include social research.
+
 Provider availability, search results and quotas can affect a live run. Costs shown are estimates based on configured model rates. Tavily credits are separate.
 
 ## How it works

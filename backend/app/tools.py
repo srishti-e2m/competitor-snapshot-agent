@@ -5,6 +5,7 @@ from email.utils import parsedate_to_datetime
 from urllib.parse import urljoin, urlparse, urldefrag
 import httpx
 from bs4 import BeautifulSoup
+from .social import linked_profiles
 
 MAX_CHARS = 10000
 
@@ -49,7 +50,8 @@ def research_links(html: str, base: str) -> list[dict]:
         if ((parsed.hostname or "").removeprefix("www.") != host or url in seen
                 or not any(word in (title + " " + parsed.path).lower()
                            for word in ("menu", "product", "service", "pricing", "price",
-                                        "about", "faq", "customer", "news", "press", "release"))):
+                                        "about", "faq", "customer", "news", "press", "release",
+                                        "investor", "annual-report", "documentation", "help", "support", "media"))):
             continue
         seen.add(url)
         links.append({"url": url, "title": title})
@@ -85,11 +87,13 @@ def fetch_page(url: str) -> dict:
             return page
         if re.search(r"[$£€]\s*\d", rendered):
             page["text"] = rendered
+            page["social_links"] = linked_profiles(markdown=rendered) or page.get("social_links", [])
         return page
     text = extract(url)
     if text:
         heading = re.search(r"(?m)^#\s+(.+)$", text)
-        return {"url": url, "text": text, "title": heading.group(1).strip() if heading else ""}
+        return {"url": url, "text": text, "title": heading.group(1).strip() if heading else "",
+                "social_links": linked_profiles(markdown=text)}
     if page:
         return page
     raise ValueError("page could not be read")
@@ -118,7 +122,7 @@ def fetch_direct(url: str) -> dict:
                 if title and title not in text:
                     text = title + " " + text
                 return {"url": url, "text": text[:MAX_CHARS], "title": title[:200],
-                        "links": research_links(html, url)}
+                        "links": research_links(html, url), "social_links": linked_profiles(html=html)}
     raise ValueError("too many redirects")
 
 def web_search(query: str) -> list[dict]:

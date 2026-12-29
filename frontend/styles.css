@@ -22,5 +22,14 @@ details{border-top:1px solid var(--line);padding:10px 0}summary{cursor:pointer;f
 .note{background:#fff2d3;border:1px solid #ead59c;border-radius:12px;padding:16px;margin:16px 0}.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.empty{padding:18px 0;color:var(--muted)}
 footer{max-width:1120px;margin:auto;padding:18px 28px;color:var(--muted);font-size:12px}
 :focus-visible{outline:3px solid #e6ad39;outline-offset:3px}
+.compare-scroll{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:white;margin:18px 0}
+.compare-table{border-collapse:collapse;width:100%;text-align:left;table-layout:fixed;min-width:560px}
+.compare-table th,.compare-table td{padding:16px;vertical-align:top;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.compare-table thead th{background:#173b40;color:white}.compare-table thead a{color:#c2f1df}
+.compare-table th:first-child{width:130px}.compare-table tbody th{background:#edf3f0}
+.compare-table tbody tr:last-child>*{border-bottom:0}.compare-table ul{padding-left:18px;margin:0}.compare-table li+li{margin-top:10px}
+.compare-table .card{padding:0;border:0;margin:0;background:transparent}.compare-table .card h3{display:none}
+.price-row{margin:14px 0 20px}.price-row p{margin:5px 0 0}.price-track{height:14px;background:#e5eeea;border-radius:8px;position:relative;overflow:hidden;margin:6px 0}
+.price-bar,.price-low{position:absolute;left:0;top:0;height:100%;border-radius:8px}.price-bar{background:#a9dfcc}.price-low{background:#22745f}
 @media(max-width:600px){main,.top-inner{padding-left:16px;padding-right:16px}.hero{padding:23px}.panel,.card{padding:16px}.form-row button{width:100%}}
 @media print{header,footer,button,.actions,#log{display:none}body{background:white}main{padding:0}.card{break-inside:avoid}.grid{display:block}.card{margin-bottom:8px}}
