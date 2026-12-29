@@ -8,6 +8,7 @@ from google.genai import types
 from .coverage import (TOPICS, company_label, excerpt, extractive_candidate,
                        has_price, matches_company, price_candidates, price_rank,
                        rank_result, section_relevant)
+from .social import matches_post
 
 SECTIONS = ["offer", "pricing", "audience", "news"]
 MODEL = os.getenv("MODEL", "gemini-3.1-flash-lite")
@@ -177,8 +178,10 @@ def run_agent(company, client, search, fetch, emit, lim):
     coverage_done = False
     stop = None
     model_calls = 0
+    social = {"profiles": [], "posts": []}
 
     def complete(snap):
+        snap["social"] = social
         # An explicit, sourced amount is more useful than a generic statement
         # that prices vary. Never infer amounts from the ordering interface.
         existing = snap["pricing"]
@@ -221,12 +224,13 @@ def run_agent(company, client, search, fetch, emit, lim):
         """Reserve a bounded pass for each required section and log every tool."""
         nonlocal steps
         results, pages, navigation = {}, {}, []
+        ceiling = lim["steps"]
 
         def read(url, section):
             nonlocal steps
             if url in sources:
                 return page_cache.get(url, {"url": url, "text": sources[url]})
-            if steps >= lim["steps"]:
+            if steps >= ceiling:
                 return None
             steps += 1
             try:
@@ -265,6 +269,8 @@ def run_agent(company, client, search, fetch, emit, lim):
             if home:
                 navigation = home.get("links", [])
                 pages["homepage"] = {"url": home["url"], "text": excerpt(home["text"], "offer")}
+        if home and homepages and home.get("social_links") and steps <= lim["steps"] - 4:
+            ceiling = lim["steps"] - 2
         home_offer = bool(home and re.search(TOPICS["offer"][1], home["text"], re.I))
         keywords = []
         if home_offer:
@@ -278,7 +284,7 @@ def run_agent(company, client, search, fetch, emit, lim):
             if section == "offer" and home_offer:
                 results[section] = []
                 continue
-            if steps >= lim["steps"]:
+            if steps >= ceiling:
                 break
             query = f'"{company}" {terms}'
             if homepages and section in ("audience", "news"):
@@ -301,14 +307,14 @@ def run_agent(company, client, search, fetch, emit, lim):
             except Exception as exc:
                 output = f"Error: {exc}"
             emit("web_search", {"query": query, "section": section}, output[:2000], 0, 0)
-        if homepages and steps < lim["steps"] - 3:
+        if homepages and steps < ceiling - 3:
             domain = (urlparse(homepages[0]).hostname or "").removeprefix("www.")
             for section in ("audience", "news"):
                 found = results.get(section, [])
                 useful = any((urlparse(x["url"]).hostname or "").endswith("about." + domain)
                              and not urlparse(x["url"]).path.lower().endswith(".pdf")
                              for x in found)
-                if useful or steps >= lim["steps"] - 3:
+                if useful or steps >= ceiling - 3:
                     continue
                 query = f'site:{domain} "{company}" {TOPICS[section][0]}'
                 if section == "news":
@@ -325,7 +331,7 @@ def run_agent(company, client, search, fetch, emit, lim):
                 except Exception as exc:
                     output = f"Error: {exc}"
                 emit("web_search", {"query": query, "section": section}, output[:2000], 0, 0)
-        if (homepages and steps < lim["steps"] - 3
+        if (homepages and steps < ceiling - 3
                 and not any(x.get("published") for x in results.get("news", []))):
             query = f'"{company}" latest announcements news {date.today().year}'
             steps += 1
@@ -344,7 +350,7 @@ def run_agent(company, client, search, fetch, emit, lim):
             if section == "offer" and home_offer:
                 continue
             found = results.get(section, [])
-            if steps >= lim["steps"]:
+            if steps >= ceiling:
                 break
             rank = price_rank if section == "pricing" else lambda x, c: rank_result(x, c, section)
             ranked = sorted(navigation + found, key=lambda x: rank(x, company), reverse=True)
@@ -370,7 +376,7 @@ def run_agent(company, client, search, fetch, emit, lim):
                     if candidate and verify({section: [candidate]}, sources)[section]:
                         break
                     alt_url = alternative["url"]
-                    if alt_url in tried or steps >= lim["steps"] - (1 if section == "news" else 0):
+                    if alt_url in tried or steps >= ceiling - (1 if section == "news" else 0):
                         continue
                     tried.add(alt_url)
                     page = read(alt_url, section)
@@ -380,12 +386,48 @@ def run_agent(company, client, search, fetch, emit, lim):
                 # Ordering pages often require a store selection. Try one other
                 # price-bearing result while reserving a read for each section.
                 for alternative in ranked[1:]:
-                    if steps >= lim["steps"] - 3 or not has_price(alternative.get("text", "")):
+                    if steps >= ceiling - 3 or not has_price(alternative.get("text", "")):
                         continue
                     page = read(alternative["url"], section)
                     if page and has_price(page["text"]):
                         pages[section] = {"url": alternative["url"], "text": excerpt(page["text"], section)}
                         break
+        # Only accounts linked from the company's own site qualify as official.
+        if home and homepages:
+            domain = (urlparse(homepages[0]).hostname or "").removeprefix("www.")
+            seen = set()
+            for page in page_cache.values():
+                host = (urlparse(page["url"]).hostname or "").removeprefix("www.")
+                if host != domain and not host.endswith("." + domain):
+                    continue
+                for item in page.get("social_links", []):
+                    if item["platform"] not in seen:
+                        social["profiles"].append(dict(item, source=page["url"]))
+                        seen.add(item["platform"])
+            ceiling = lim["steps"]
+            if social["profiles"] and steps <= ceiling - 2:
+                priority = {p: i for i, p in enumerate(("LinkedIn", "X", "YouTube", "Instagram", "TikTok", "Facebook"))}
+                account = min(social["profiles"], key=lambda p: priority[p["platform"]])
+                site = urlparse(account["url"]).hostname
+                query = f'site:{site} "{account["handle"]}" {company} latest posts'
+                steps += 1
+                try:
+                    found = search(query)
+                    output = json.dumps(found, ensure_ascii=False)
+                except Exception as exc:
+                    found, output = [], f"Error: {exc}"
+                emit("web_search", {"query": query, "section": "social"}, output[:2000], 0, 0)
+                for result in found:
+                    if not matches_post(result["url"], account, result.get("title", "")):
+                        continue
+                    page = read(result["url"], "social")
+                    if not page or not matches_post(page["url"], account, page.get("title", "")):
+                        break
+                    title = page.get("title", "").strip()
+                    if len(title) >= 20 and norm(title) in norm(page["text"]):
+                        social["posts"].append({"platform": account["platform"], "text": title,
+                                                "source": page["url"], "evidence": title})
+                    break
         return pages
 
     while model_calls < lim["steps"] + 3:
