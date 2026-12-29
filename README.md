@@ -15,11 +15,15 @@ Compose starts PostgreSQL, FastAPI and Nginx. A clearly marked fictional example
 
 ## Demo
 
+Open **Presentation** in the workspace or visit `/presentation.html` for the slide view. Use the arrow keys to navigate and **Print / Save PDF** to export it. Mentor and Loom scripts are in [docs/presentation-scripts.md](docs/presentation-scripts.md).
+
 1. Start research for Buttondown or another company. Open its run to watch the step log.
 2. Open two source links in the snapshot. Hover over a claim to see the evidence excerpt.
 3. Try a small business such as Fleurs On Sunday. Review the gaps alongside the available evidence.
 4. Inspect input and output tokens and estimated model cost above the report.
 5. Run the same company again to see detected changes. Select two or three completed runs in the workspace to compare them.
+
+The comparison aligns categories across companies and shows sourced price examples when amounts are available. Examples can differ by product, size, location and date. New runs also look for public social profiles linked by the company website. When the step budget permits, the agent searches for a public post from a linked account. Open the company website link to verify the profile attribution. Older snapshots may not include social research.
 
 Provider availability, search results and quotas can affect a live run. Costs shown are estimates based on configured model rates. Tavily credits are separate.
 

@@ -11,6 +11,45 @@ TOPICS = {
     "news": ("launches new products latest news", r"announc|launch|introduc|open(?:s|ed|ing)|release|partner|acquir|report|appoint|news|unveil|\b(?:day|joins|returns|results)\b"),
 }
 
+# Explicit statements about the customers a company serves.
+AUDIENCE_TARGET = re.compile(
+    r"\b(?:helps? (?:[\w-]+\s+){0,2}(?:agencies|businesses|teams|companies|customers|"
+    r"professionals|students|retailers|developers|consumers)|"
+    r"(?:for|serves?|serving|supports?|used by|designed for|built for|created for|made for)\s+"
+    r"(?:[\w-]+\s+){0,2}(?:agencies|businesses|teams|companies|customers|people|"
+    r"professionals|students|retailers|developers|consumers|readers|shoppers|owners|users|partners))\b", re.I)
+
+
+def audience_candidates(sources, company, titles):
+    """Find explicit customer statements in fetched pages, keeping the exact passage."""
+    found = []
+    label = company_label(company)
+    for url, text in sources.items():
+        if not matches_company({"url": url, "title": titles.get(url, "")}, company):
+            continue
+        if re.search(r"privacy|cookie|/terms/|/policies/|/account|advertis", url, re.I):
+            continue
+        for sentence in re.split(r"\n+|(?<=[.!?])\s+(?=[A-Z])", text):
+            sentence = re.sub(r"^[\s#*•-]+", "", sentence).strip()
+            sentence = re.split(r"\s+Your browser does not support", sentence, maxsplit=1, flags=re.I)[0]
+            partner = re.search(r"\bwhite[- ]label (?:growth )?partner for (?:digital )?agencies\b", sentence, re.I)
+            if partner:
+                phrase = partner.group()
+                found.append((int((urlparse(url).hostname or "").removeprefix("www.").split(".")[0] == label) * 4 + 3,
+                              {"text": phrase[0].upper() + phrase[1:].lower() + ".", "source": url, "evidence": phrase}))
+            if not (25 <= len(sentence) <= 300 and AUDIENCE_TARGET.search(sentence)):
+                continue
+            if re.search(r"\b(?:event|conference|summit|webinar|festival|tickets|cookie|privacy)\b", sentence, re.I):
+                continue
+            host = (urlparse(url).hostname or "").removeprefix("www.")
+            official = host == label + ".com" or host.endswith("." + label + ".com") or host.split(".")[0] == label
+            context = bool(re.search(r"\b(?:we|our|helps?|serves?|partner|customers|clients|exists)\b", sentence, re.I))
+            about = bool(re.search(r"about|faq|who-we|solutions|services", url, re.I))
+            found.append((int(official) * 4 + int(context) * 2 + int(about),
+                          {"text": sentence, "source": url, "evidence": sentence}))
+    found.sort(key=lambda item: item[0], reverse=True)
+    return [item[1] for item in found]
+
 
 def section_relevant(section, claim, evidence):
     """Require topic evidence and avoid pricing-only audience descriptions."""
@@ -21,6 +60,8 @@ def section_relevant(section, claim, evidence):
                     and re.search(r"people|readers|lovers|customers|teams|businesses|students|"
                                   r"professionals|shoppers|owners|creators|users|buyers", claim, re.I))
     pattern = TOPICS[section][1]
+    if section == "audience" and AUDIENCE_TARGET.search(claim) and AUDIENCE_TARGET.search(evidence):
+        pattern = AUDIENCE_TARGET.pattern
     if not re.search(pattern, claim, re.I) or not re.search(pattern, evidence, re.I):
         return False
     if section == "audience":
@@ -32,7 +73,9 @@ def section_relevant(section, claim, evidence):
                   r"|serves (?:small |large )?(?:customers|people|businesses|students|professionals|readers)"
                   r"|used by (?:small |large )?(?:customers|people|businesses|students|professionals|readers)"
                   r"|where people gather|gathering spaces for)\b")
-        if (not re.search(target, claim, re.I) or not re.search(target, evidence, re.I)
+        if (not (re.search(target, claim, re.I) or AUDIENCE_TARGET.search(claim))
+                or not (re.search(target, evidence, re.I) or AUDIENCE_TARGET.search(evidence))
+                or re.search(r"\b(?:event|conference|summit|webinar|festival|tickets)\b", claim, re.I)
                 or re.search(r"pricing strategy|value.based pricing|premium pricing", claim, re.I)):
             return False
     if section == "pricing" and re.search(r"shipping|delivery", claim, re.I) and not re.search(
@@ -86,10 +129,11 @@ def rank_result(item, company, section):
         except ValueError:
             pass
     audience_page = section == "audience" and bool(re.search(r"about|mission|faq|customer-experience|who-we", path))
+    audience_location = section == "audience" and bool(re.search(r"/locations?/|/events?/", path))
     audience_story = section == "audience" and bool(re.search(r"/(?:press|stories)/\d{4}/|\.pdf$", path))
     event_headline = section == "news" and bool(re.search(r"launch|announc|introduc|unveil|opens|joins|returns", item.get("title", ""), re.I))
     return (int(official) * 5 + int(specific) * 5 + int(topic) * 2 + int(article) + int(dated) * 8
-            + int(explicit_audience) * 20 + int(audience_page) * 12 - int(audience_story) * 10
+            + int(explicit_audience) * 20 + int(audience_page) * 30 - int(audience_story) * 10 - int(audience_location) * 25
             + int(story) * 12 + int(published) * 8 + int(event_headline) * 10 + recency - int(document) * 4)
 
 
@@ -210,7 +254,12 @@ def product_prices(url, text, title):
 def matches_company(item, company):
     label = company_label(company)
     identity = re.sub(r"[^a-z0-9]", "", (item.get("title", "") + " " + item.get("url", "")).lower())
-    return len(label) >= 4 and label in identity
+    if len(label) >= 4:
+        return label in identity
+    if len(label) == 3:
+        host = (urlparse(item.get("url", "")).hostname or "").removeprefix("www.").split(".")[0]
+        return host.startswith(label) and bool(re.search(rf"\b{re.escape(label)}\b", item.get("title", ""), re.I))
+    return False
 
 
 def excerpt(text, section, size=3500):
