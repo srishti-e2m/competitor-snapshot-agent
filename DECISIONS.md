@@ -1,22 +1,27 @@
 # Decisions
-- **Gemini 3.1 Flash-Lite.** Has a free tier. Free-tier prompts may be used by Google to improve products, so only public web data is sent. Rate limits are retried with backoff. Shown cost is a paid-rate estimate.
-- **Own agent loop, no framework.** Every step, limit and token is visible and explainable.
-- **Citations enforced in code.** A claim survives only if its evidence quote is in the text fetched from its URL. This proves the quote exists, not that the model read it correctly, so spot-check.
-- **Limits.** Steps, tokens and cost are capped. Research stops at 70% of budget to leave room for the write-up. One call can overshoot slightly. A daily run cap protects the public URL.
-- **Untrusted pages.** Scripts and hidden elements are stripped, text is wrapped and labelled as data, tools are read-only, private IPs are blocked, the UI never renders HTML. Prompt injection is reduced, not eliminated. DNS rebinding is a known gap.
-- **SSE** rather than WebSockets: the log only flows one way.
-- **FastAPI BackgroundTasks** rather than a queue: simpler, but a restart fails in-progress runs.
-- **Change detection** uses fuzzy text matching and number comparison. Rewording can show false changes, and "not found" does not mean removed.
-- **Plain HTML frontend:** two screens need no build step.
 
-## Agent concepts used
-Following Anthropic's "Building effective agents" (simplicity, transparency, clear tool design):
-- Augmented LLM with tools, in a loop the model directs; no framework.
-- Ground truth from tool results at every step; claims are checked against it in code.
-- Stopping conditions: steps, tokens, cost.
-- Transparency: every tool call is logged and streamed.
-- Tool interface: described tools with structured inputs.
-- One feedback round: rejected citations are returned to the model to fix (a code-based check, not a second model).
-- Guardrails: untrusted-content wrapping, read-only tools, address blocking.
-- Evaluation: unit tests with a fake model, plus live evals in `evals/`.
-Not used, on purpose: multi-agent setups, vector databases and long-term memory. This task does not need them.
+## Agent design
+
+The loop is written directly in Python so each model request, tool call, result and stopping condition can be inspected. Gemini chooses between web search, page fetch and snapshot submission. Tavily provides search results and a page extraction fallback. The model can choose its own research order.
+
+The report validator checks that a cited evidence excerpt appears in the text returned for that URL. This establishes the presence of the excerpt. The relationship between the excerpt and the claim still deserves human review. Missing sections are displayed as gaps.
+
+## Limits and accounting
+
+The loop limits tool steps and model requests. Before each model call it estimates an input bound from UTF-8 text size and reserves the remaining output budget. Actual token counts come from provider usage metadata. The estimate can differ from provider accounting, and retries or search credits may add costs. Rates are configurable.
+
+## Data and delivery
+
+PostgreSQL stores runs, steps and snapshots. FastAPI background tasks keep the initial implementation simple. A process restart marks unfinished runs failed. Long-running production workloads would benefit from a durable worker queue.
+
+Server-sent events deliver steps in one direction to the browser. Static HTML, CSS and JavaScript keep the frontend build small. The Vercel build generates the backend URL configuration from an environment variable.
+
+## Changes over time
+
+Runs with the same normalized company input are compared using text similarity. Changed wording can produce a change entry. A claim absent from a later run may reflect incomplete research. The interface labels it as not found this run.
+
+The optional monthly GitHub Actions workflow re-runs recent completed companies. Its scope is limited to the first ten distinct companies in the latest 50 runs.
+
+## Trade-offs
+
+The application uses a single workspace access code and is intended for a small team demonstration. It does not provide individual accounts. Public page text is treated as untrusted data. The model may still misinterpret it. Review source excerpts before using a report in a pitch.
