@@ -88,3 +88,15 @@ def test_model_quota_uses_bounded_source_fallback():
     assert snap["offer"][0]["source"] == page["url"]
     assert "quota" in snap["gaps"][0].lower()
     assert sum(x[0] in ("web_search", "fetch_page") for x in log) <= 10
+
+def test_transient_model_error_uses_source_fallback():
+    from types import SimpleNamespace
+    def unavailable(**kwargs):
+        raise RuntimeError("503 service unavailable")
+    client = SimpleNamespace(models=SimpleNamespace(generate_content=unavailable))
+    page = {"url": "https://acme.com", "title": "Acme - Coffee, Tea & Food",
+            "text": "Acme - Coffee, Tea & Food"}
+    snap, *_ = agent.run_agent("Acme", client, lambda q: [], lambda url: page,
+                              lambda *args: None, {"steps": 10, "tokens": 80000, "usd": 1})
+    assert snap["offer"]
+    assert "temporarily unavailable" in snap["gaps"][0]

@@ -280,13 +280,18 @@ def run_agent(company, client, search, fetch, emit, lim):
         try:
             r = client.models.generate_content(model=MODEL, contents=messages, config=cfg)
         except Exception as exc:
-            if not any(term in str(exc).lower() for term in ("429", "resource_exhausted", "rate limit")):
+            message = str(exc).lower()
+            quota = any(term in message for term in ("429", "resource_exhausted", "rate limit"))
+            transient = getattr(exc, "code", None) in (500, 502, 503, 504) or bool(
+                re.search(r"\b(?:500|502|503|504)\b", message))
+            if not quota and not transient:
                 raise
-            emit("model", {"phase": "fallback"}, "Model quota reached; using source excerpts", 0, 0)
+            reason = "Model quota reached" if quota else "Model service temporarily unavailable"
+            emit("model", {"phase": "fallback"}, reason + "; using source excerpts", 0, 0)
             if search and fetch and not coverage_done:
                 research_sections()
             snap = complete(verify({}, sources))
-            snap["gaps"].insert(0, "Model quota reached. This snapshot uses verbatim source excerpts.")
+            snap["gaps"].insert(0, reason + ". This snapshot uses source excerpts.")
             return snap, tin, tout
         model_calls += 1
         u = r.usage_metadata
