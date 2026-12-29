@@ -1,5 +1,6 @@
 """Web tools. Everything returned here is untrusted text."""
 import ipaddress, os, socket
+import re
 from urllib.parse import urljoin, urlparse, urldefrag
 import httpx
 from bs4 import BeautifulSoup
@@ -15,12 +16,22 @@ def assert_public(url: str):
         if not ipaddress.ip_address(info[4][0]).is_global:
             raise ValueError("private address blocked")
 
-def clean_html(html: str) -> str:
+def clean_html(html: str, structured: bool = False) -> str:
     soup = BeautifulSoup(html, "html.parser")
     for tag in soup(["script", "style", "noscript", "iframe", "svg", "template", "form"]):
         tag.decompose()
     for tag in soup.select('[hidden], [aria-hidden="true"], [style*="display:none"]'):
         tag.extract()
+    if structured:
+        # Keep table rows and paragraphs separate so a price stays attached
+        # to its product name in the text passed to the researcher.
+        for row in soup.find_all("tr"):
+            cells = row.find_all(["th", "td"], recursive=False)
+            for cell in cells[:-1]:
+                cell.append(" | ")
+        for tag in soup.find_all(["p", "li", "tr", "h1", "h2", "h3", "h4", "section", "article", "br"]):
+            tag.insert_after("\n")
+        return "\n".join(" ".join(line.split()) for line in soup.get_text(" ").splitlines() if line.strip())
     return " ".join(soup.get_text(" ").split())
 
 def research_links(html: str, base: str) -> list[dict]:
@@ -53,10 +64,25 @@ def fetch_page(url: str) -> dict:
     assert_public(url)
     try:
         page = fetch_direct(url)
-        if len(page["text"]) >= 500:
-            return page
     except (httpx.HTTPError, ValueError):
         page = None
+    if page and len(page["text"]) >= 500:
+        text = page["text"]
+        price_page = bool(re.search(r"menu|pricing|prices|/product/", page["url"], re.I))
+        has_amount = bool(re.search(r"[$£€]\s*\d", text))
+        needs_selection = bool(re.search(r"select (?:a |your |the )?(?:café|cafe|store|location)|"
+                                         r"choose (?:a |your )?(?:store|location)", text, re.I))
+        if not (price_page and not has_amount and needs_selection):
+            return page
+        # Some pages expose more content to the extraction service. Store-specific
+        # prices may still require a location, in which case we keep the page.
+        try:
+            rendered = extract(page["url"])
+        except httpx.HTTPError:
+            return page
+        if re.search(r"[$£€]\s*\d", rendered):
+            page["text"] = rendered
+        return page
     text = extract(url)
     if text:
         return {"url": url, "text": text}
@@ -84,7 +110,7 @@ def fetch_direct(url: str) -> dict:
                 soup = BeautifulSoup(html, "html.parser")
                 title = soup.title.get_text(" ", strip=True) if soup.title else ""
                 main = soup.find("main") or soup.find("article")
-                text = clean_html(str(main)) if main else clean_html(html)
+                text = clean_html(str(main), structured=True) if main else clean_html(html, structured=True)
                 if title and title not in text:
                     text = title + " " + text
                 return {"url": url, "text": text[:MAX_CHARS], "title": title[:200],

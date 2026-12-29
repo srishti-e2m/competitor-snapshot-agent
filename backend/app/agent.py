@@ -5,7 +5,8 @@ from difflib import SequenceMatcher
 from urllib.parse import urlparse
 from google.genai import types
 from .coverage import (TOPICS, company_label, excerpt, extractive_candidate,
-                       matches_company, rank_result, section_relevant)
+                       has_price, matches_company, price_candidates, price_rank,
+                       rank_result, section_relevant)
 
 SECTIONS = ["offer", "pricing", "audience", "news"]
 MODEL = os.getenv("MODEL", "gemini-3.1-flash-lite")
@@ -167,6 +168,32 @@ def run_agent(company, client, search, fetch, emit, lim):
     model_calls = 0
 
     def complete(snap):
+        # An explicit, sourced amount is more useful than a generic statement
+        # that prices vary. Never infer amounts from the ordering interface.
+        existing = snap["pricing"]
+        numeric = [c for c in existing if has_price(c["text"])]
+        added = []
+        for candidate in price_candidates(sources, company, titles):
+            checked = verify({"pricing": [candidate]}, sources)
+            if checked["pricing"] and (not added or candidate["source"] == added[0]["source"]):
+                if numeric and (len(existing) >= 3 or not any(
+                        same(c["source"]) == same(candidate["source"]) for c in numeric)):
+                    continue
+                if any(norm(c["evidence"]) == norm(candidate["evidence"]) for c in existing):
+                    continue
+                if candidate["text"] in {c["text"] for c in added}:
+                    continue
+                added.extend(checked["pricing"])
+                snap["gaps"] = [g for g in snap["gaps"] if g != "pricing: nothing verifiable found"]
+                if len(added) == (1 if numeric else 3):
+                    break
+        if added:
+            snap["pricing"] = (existing[:2] + added if numeric else
+                               added + existing[:max(0, 3 - len(added))])
+        if any((urlparse(url).hostname or "").removeprefix("www.").split(".")[0] == company_label(company)
+               and re.search(r"select (?:a |your |the )?(?:café|cafe|store|location)", text, re.I)
+               for url, text in sources.items()):
+            snap["gaps"].append("The official ordering page requires a location selection for store-specific prices.")
         for section in SECTIONS:
             if snap[section]:
                 continue
@@ -233,11 +260,12 @@ def run_agent(company, client, search, fetch, emit, lim):
             except Exception as exc:
                 output = f"Error: {exc}"
             emit("web_search", {"query": query, "section": section}, output[:2000], 0, 0)
-        for section in ("news", "offer", "pricing", "audience"):
+        for section in ("pricing", "news", "offer", "audience"):
             found = results.get(section, [])
             if steps >= lim["steps"]:
                 break
-            ranked = sorted(navigation + found, key=lambda x: rank_result(x, company, section), reverse=True)
+            rank = price_rank if section == "pricing" else lambda x, c: rank_result(x, c, section)
+            ranked = sorted(navigation + found, key=lambda x: rank(x, company), reverse=True)
             ranked = [x for x in ranked if matches_company(x, company) or x in navigation]
             if not ranked and section in ("offer", "audience") and homepages:
                 ranked = [{"url": homepages[0]}]
@@ -247,6 +275,16 @@ def run_agent(company, client, search, fetch, emit, lim):
             page = read(url, section)
             if page:
                 pages[section] = {"url": url, "text": excerpt(page["text"], section)}
+            if section == "pricing" and not (page and has_price(page["text"])):
+                # Ordering pages often require a store selection. Try one other
+                # price-bearing result while reserving a read for each section.
+                for alternative in ranked[1:]:
+                    if steps >= lim["steps"] - 3 or not has_price(alternative.get("text", "")):
+                        continue
+                    page = read(alternative["url"], section)
+                    if page and has_price(page["text"]):
+                        pages[section] = {"url": alternative["url"], "text": excerpt(page["text"], section)}
+                        break
         return pages
 
     while model_calls < lim["steps"] + 3:

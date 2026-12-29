@@ -117,3 +117,59 @@ def test_news_fallback_skips_outdated_timeline_entries(monkeypatch):
     result = extractive_candidate("news", {url: text}, "Acme", {url: "Acme timeline"})
     assert result and str(year) in result["evidence"]
     assert recent_date(result["evidence"], date(2026, 12, 29))
+
+
+def test_pricing_prefers_fetched_amounts_over_location_selector():
+    from app.coverage import price_rank, price_candidates
+    official = {"url": "https://starbucks.com/menu", "title": "Starbucks Menu",
+                "text": "Select a café to view availability. Choose a drink."}
+    guide = {"url": "https://example.com/starbucks-prices", "title": "Starbucks menu prices",
+             "text": "Starbucks US planning ranges vary by location. Latte: about $5–$6."}
+    assert price_rank(guide, "Starbucks") > price_rank(official, "Starbucks")
+    sources = {official["url"]: official["text"], guide["url"]: guide["text"]}
+    candidates = price_candidates(sources, "Starbucks", {guide["url"]: guide["title"]})
+    assert candidates and "$5" in candidates[0]["text"]
+    assert candidates[0]["source"] == guide["url"]
+    assert "Third-party" in candidates[0]["text"]
+
+
+def test_agent_recovers_pricing_from_fetched_guide():
+    from types import SimpleNamespace
+    def unavailable(**kwargs):
+        raise RuntimeError("503 service unavailable")
+    client = SimpleNamespace(models=SimpleNamespace(generate_content=unavailable))
+    home = "https://starbucks.com"
+    guide = "https://example.com/starbucks-menu-prices"
+    def search(query):
+        return [{"url": guide, "title": "Starbucks menu prices",
+                 "text": "US menu prices: latte about $5–$6."}]
+    def fetch(url):
+        if url == home:
+            return {"url": home, "title": "Starbucks", "text": "Starbucks menu. Select a café to order."}
+        return {"url": guide, "title": "Starbucks menu prices",
+                "text": "US menu prices vary by location. Latte: about $5–$6."}
+    log = []
+    snap, *_ = agent.run_agent("Starbucks", client, search, fetch,
+                              lambda *a: log.append(a), {"steps": 10, "tokens": 80000, "usd": 1})
+    assert snap["pricing"] and snap["pricing"][0]["source"] == guide
+    assert "$5" in snap["pricing"][0]["text"]
+    assert sum(x[0] in ("web_search", "fetch_page") for x in log) <= 10
+
+
+def test_html_tables_keep_product_and_price_together():
+    from app.tools import clean_html
+    html = "<table><tr><td>Latte</td><td>$5.50</td></tr><tr><td>Tea</td><td>$3.00</td></tr></table>"
+    result = clean_html(html, structured=True)
+    assert "Latte | $5.50" in result and "Tea | $3.00" in result
+
+
+def test_dynamic_menu_uses_extraction_when_it_adds_prices(monkeypatch):
+    from app import tools
+    url = "https://starbucks.com/menu"
+    page = {"url": url, "text": "Select a café to view availability. " * 30}
+    monkeypatch.setattr(tools, "assert_public", lambda _: None)
+    monkeypatch.setattr(tools, "fetch_direct", lambda _: page.copy())
+    monkeypatch.setattr(tools, "extract", lambda _: "Latte costs $5.50 at this café.")
+    assert "$5.50" in tools.fetch_page(url)["text"]
+    monkeypatch.setattr(tools, "extract", lambda _: "Select a café to view availability.")
+    assert "$" not in tools.fetch_page(url)["text"]
