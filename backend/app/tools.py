@@ -1,6 +1,6 @@
 """Web tools. Everything returned here is untrusted text."""
 import ipaddress, os, socket
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urljoin, urlparse, urldefrag
 import httpx
 from bs4 import BeautifulSoup
 
@@ -22,6 +22,24 @@ def clean_html(html: str) -> str:
     for tag in soup.select('[hidden], [aria-hidden="true"], [style*="display:none"]'):
         tag.extract()
     return " ".join(soup.get_text(" ").split())
+
+def research_links(html: str, base: str) -> list[dict]:
+    """Return relevant navigation links for research on the same site."""
+    soup = BeautifulSoup(html, "html.parser")
+    host = (urlparse(base).hostname or "").removeprefix("www.")
+    links, seen = [], set()
+    for anchor in soup.select("a[href]"):
+        url = urldefrag(urljoin(base, anchor["href"]))[0]
+        title = " ".join(anchor.get_text(" ", strip=True).split())[:120]
+        parsed = urlparse(url)
+        if ((parsed.hostname or "").removeprefix("www.") != host or url in seen
+                or not any(word in (title + " " + parsed.path).lower()
+                           for word in ("menu", "product", "service", "pricing", "price",
+                                        "about", "customer", "news", "press", "release"))):
+            continue
+        seen.add(url)
+        links.append({"url": url, "title": title})
+    return links[:40]
 
 def extract(url: str) -> str:
     """Tavily renders pages that need JavaScript or refuse plain requests."""
@@ -62,8 +80,12 @@ def fetch_direct(url: str) -> dict:
                     body += chunk
                     if len(body) > 1_500_000:
                         break
-                text = clean_html(body.decode(r.encoding or "utf-8", "replace"))
-                return {"url": url, "text": text[:MAX_CHARS]}
+                html = body.decode(r.encoding or "utf-8", "replace")
+                text = clean_html(html)
+                soup = BeautifulSoup(html, "html.parser")
+                title = soup.title.get_text(" ", strip=True) if soup.title else ""
+                return {"url": url, "text": text[:MAX_CHARS], "title": title[:200],
+                        "links": research_links(html, url)}
     raise ValueError("too many redirects")
 
 def web_search(query: str) -> list[dict]:

@@ -25,3 +25,7 @@ The optional monthly GitHub Actions workflow re-runs recent completed companies.
 ## Trade-offs
 
 The application uses a single workspace access code and is intended for a small team demonstration. It does not provide individual accounts. Public page text is treated as untrusted data. The model may still misinterpret it. Review source excerpts before using a report in a pitch.
+
+## Section coverage
+
+The agent reserves a bounded research pass for offer, pricing, audience and recent news. It ranks company-matching results and follows relevant homepage navigation when available. Section checks reject misplaced claims. A verbatim excerpt can fill an otherwise empty section. These checks are heuristic and source review remains important. News requires a date or a month wholly inside the last 12 months.
