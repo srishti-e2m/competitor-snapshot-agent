@@ -5,6 +5,7 @@ from datetime import date, timedelta
 from difflib import SequenceMatcher
 from urllib.parse import urlparse
 from google.genai import types
+from httpx import TimeoutException
 from .coverage import (TOPICS, company_label, excerpt, extractive_candidate,
                        has_price, matches_company, price_candidates, price_rank,
                        rank_result, section_relevant, audience_candidates)
@@ -483,7 +484,7 @@ def run_agent(company, client, search, fetch, emit, lim):
         except Exception as exc:
             message = str(exc).lower()
             quota = any(term in message for term in ("429", "resource_exhausted", "rate limit"))
-            transient = getattr(exc, "code", None) in (500, 502, 503, 504) or bool(
+            transient = isinstance(exc, (TimeoutError, TimeoutException)) or getattr(exc, "code", None) in (500, 502, 503, 504) or bool(
                 re.search(r"\b(?:500|502|503|504)\b", message))
             if not quota and not transient:
                 raise

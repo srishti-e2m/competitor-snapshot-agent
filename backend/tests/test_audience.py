@@ -29,3 +29,16 @@ def test_e2m_audience_from_fetched_page():
                               {"steps": 10, "tokens": 80000, "usd": 1})
     assert snap["audience"][0]["source"] == url
     assert "digital agencies" in snap["audience"][0]["text"]
+
+
+def test_model_timeout_uses_available_evidence():
+    import httpx
+    def unavailable(**kwargs):
+        raise httpx.ReadTimeout("timed out")
+    client = SimpleNamespace(models=SimpleNamespace(generate_content=unavailable))
+    url = "https://acme.com"
+    page = {"url": url, "title": "Acme", "text": "Acme offers coffee and tea products."}
+    snap, *_ = agent.run_agent("Acme", client, lambda _: [], lambda _: page, lambda *args: None,
+                              {"steps": 10, "tokens": 80000, "usd": 1})
+    assert snap["offer"]
+    assert "temporarily unavailable" in snap["gaps"][0]
