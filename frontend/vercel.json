@@ -1,4 +1,5 @@
-{"headers":[{"source":"/(.*)","headers":[
- {"key":"Content-Security-Policy","value":"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src https:; frame-ancestors 'none'; base-uri 'none'"},
- {"key":"X-Content-Type-Options","value":"nosniff"},
- {"key":"Referrer-Policy","value":"no-referrer"}]}]}
+{
+  "version": 2,
+  "buildCommand": "node build.cjs",
+  "outputDirectory": "public"
+}

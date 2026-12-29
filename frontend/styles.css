@@ -1,0 +1,26 @@
+*{box-sizing:border-box}
+:root{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#192b39;background:#f3f5f3;line-height:1.5;--ink:#192b39;--muted:#536574;--line:#d9e1df;--accent:#176b59;--paper:#fff}
+body{margin:0}a{color:#176b59;text-underline-offset:3px}button,input{font:inherit}
+.top{background:#142e35;color:#fff}.top-inner{max-width:1120px;margin:auto;display:flex;align-items:center;justify-content:space-between;padding:18px 28px}
+.brand{display:flex;align-items:center;gap:12px;color:white;text-decoration:none;font-size:22px;font-weight:750;letter-spacing:-.04em;line-height:1.1}
+.brand small{display:block;font-size:9px;letter-spacing:.17em;color:#a8cfca;margin-top:5px}.mark{display:grid;place-items:center;width:40px;height:40px;background:#a9e6ce;color:#173b35;border-radius:12px;font-family:Georgia,serif;font-size:27px}
+.nav-link{color:#d7e8e4;text-decoration:none;font-size:14px}main{max-width:1120px;margin:0 auto;padding:32px 28px 56px;min-height:75vh}
+.hero{background:linear-gradient(120deg,#173b40,#24574d);color:white;border-radius:20px;padding:36px;margin-bottom:30px;box-shadow:0 12px 24px #173b4014}
+.eyebrow{font-size:11px;letter-spacing:.15em;text-transform:uppercase;font-weight:750;color:var(--accent)}.hero .eyebrow{color:#a9e6ce}
+h1,h2,h3,p{margin-top:0}h1{font-family:Georgia,serif;font-size:clamp(32px,5vw,54px);line-height:1.1;letter-spacing:-.045em;margin:12px 0}h2{font-size:23px;letter-spacing:-.035em;margin:0 0 16px}h3{font-size:16px;margin:0 0 10px}
+.hero p{color:#d5e8e3;max-width:650px}.form-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:24px}
+input:not([type=checkbox]){border:1px solid #a9b9b6;border-radius:9px;padding:12px 14px;min-width:0;flex:1;background:white;color:var(--ink)}
+button,.button{border:0;border-radius:9px;padding:11px 17px;background:var(--accent);color:white;font-weight:650;cursor:pointer;text-decoration:none;display:inline-block}
+.hero button{background:#a9e6ce;color:#14382f}button:disabled{opacity:.5;cursor:not-allowed}.secondary{background:#e4eeea;color:#174e43}
+.panel,.card{background:var(--paper);border:1px solid var(--line);border-radius:15px;padding:22px;margin-bottom:18px}
+.section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.muted{color:var(--muted);font-size:14px}
+.run-row{display:flex;align-items:center;gap:12px;padding:14px 0;border-top:1px solid var(--line)}.run-row a{font-weight:650}.run-info{flex:1;min-width:0;overflow-wrap:anywhere}
+.badge{display:inline-block;border-radius:30px;background:#e6eceb;padding:4px 10px;font-size:12px;font-weight:650}.done{background:#d8efe4;color:#15563e}.running,.queued{background:#fff0c9;color:#70520e}.failed{background:#fce1dc;color:#872c21}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px}.grid .card{margin:0}.report{margin:20px 0}.card ul{padding-left:19px;margin-bottom:0}.card li{margin:8px 0;overflow-wrap:anywhere}.source{font-size:12px;font-weight:650;white-space:nowrap}
+.metrics{display:flex;gap:12px;flex-wrap:wrap;margin:18px 0}.metric{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 16px;min-width:120px}.metric strong{display:block;font-size:21px}
+details{border-top:1px solid var(--line);padding:10px 0}summary{cursor:pointer;font-weight:600;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:#f2f5f4;padding:12px;border-radius:8px}
+.note{background:#fff2d3;border:1px solid #ead59c;border-radius:12px;padding:16px;margin:16px 0}.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.empty{padding:18px 0;color:var(--muted)}
+footer{max-width:1120px;margin:auto;padding:18px 28px;color:var(--muted);font-size:12px}
+:focus-visible{outline:3px solid #e6ad39;outline-offset:3px}
+@media(max-width:600px){main,.top-inner{padding-left:16px;padding-right:16px}.hero{padding:23px}.panel,.card{padding:16px}.form-row button{width:100%}}
+@media print{header,footer,button,.actions,#log{display:none}body{background:white}main{padding:0}.card{break-inside:avoid}.grid{display:block}.card{margin-bottom:8px}}
